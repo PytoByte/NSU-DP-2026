@@ -34,6 +34,36 @@
 ;; счётчик (ре)стартов транзакций
 (def transact-cnt (atom 0))
 
+(defn relax-edge
+  [current [distances previous] neighbor {:keys [price tickets]}]
+  (if-not (pos? @tickets)
+    [distances previous]
+    (let [
+        new-distance (+ (distances current) price)
+        old-distance (get distances neighbor ##Inf)
+      ]
+      (if-not (<= old-distance new-distance)
+        [(assoc distances neighbor new-distance) (assoc previous neighbor current)]
+        [distances previous]
+      )
+    )
+  )
+)
+
+(defn- restore-path
+  [from to previous]
+  (loop [current to, path (list to)]
+    (let [
+        prev-node (get previous current)
+      ]
+      (if (= prev-node from)
+        path
+        (recur prev-node (conj path prev-node))
+      )
+    )
+  )
+)
+
 (defn book-tickets
   "Tries to book tickets and decrement appropriate references in route-map atomically
    returns map with either :price (for the whole route) and :path (a list of destination names) keys
@@ -41,50 +71,48 @@
   [route-map from to]
   (if (= from to)
     {:path '(), :price 0}
-    ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-    ;;TODO implement me using Dijkstra algorithm
-    ;;implementation must be pure functional besides the transaction itself, tickets reference modification and
-    ;;restarts monitoring (atom could be used for this)
-    ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
     (dosync
-      ;; фиксируем каждую попытку транзакции (включая рестарты STM)
       (swap! transact-cnt inc)
-      (let [graph (:forward route-map),
-            ;; Дейкстра: distances - минимальная цена до вершины, previous - предыдущая вершина, visited - посещённые
-            [distances previous]
-            (loop [distances {from 0}, previous {}, visited #{}]
-              ;; выбираем непосещённую вершину с минимальной текущей ценой
-              (let [current (first (sort-by distances (remove visited (keys distances))))]
-                (cond
-                  (nil? current) [distances previous]
-                  (= current to) [distances previous]
-                  :else
-                  (let [[distances previous]
-                        ;; релаксация рёбер: учитываем только маршруты, где есть билеты
-                        (reduce (fn [[distances previous] [neighbor route-info]]
-                                  (if (pos? @(:tickets route-info))
-                                    (let [new-distance (+ (distances current) (:price route-info)),
-                                          old-distance (get distances neighbor)]
-                                      (if (or (nil? old-distance) (< new-distance old-distance))
-                                        [(assoc distances neighbor new-distance)
-                                         (assoc previous neighbor current)]
-                                        [distances previous]))
-                                    [distances previous]))
-                                [distances previous]
-                                (get graph current))]
-                    (recur distances previous (conj visited current))))))]
+      (let [
+          graph (:forward route-map),
+          ;; Дейкстра: distances - минимальная цена до вершины, previous - предыдущая вершина, visited - посещённые
+          [distances previous]
+          (loop [distances {from 0}, previous {}, visited #{}]
+            (let [current (first (sort-by distances (remove visited (keys distances))))]
+              (cond
+                (nil? current) [distances previous]
+                (= current to) [distances previous]
+                :else
+                (let [
+                    [distances previous]
+                    (reduce-kv
+                      (partial relax-edge current)
+                      [distances previous]
+                      (get graph current {})
+                    )
+                  ]
+                  (recur distances previous (conj visited current))
+                )
+              )
+            )
+          )
+        ]
         (if-not (contains? distances to)
           {:error :no-tickets}
-          ;; восстанавливаем путь от from до to (список пунктов назначения по порядку)
-          (let [path (loop [current to, path (list to)]
-                       (let [prev-node (get previous current)]
-                         (if (= prev-node from)
-                           path
-                           (recur prev-node (conj path prev-node)))))]
-            ;; атомарно уменьшаем число билетов на каждом ребре найденного пути
-            (doseq [[from-city to-city] (partition 2 1 (cons from path))]
-              (alter (:tickets (get-in graph [from-city to-city])) dec))
-            {:path path, :price (get distances to)}))))))
+          (let [
+              path (restore-path from to previous)
+              edges (partition 2 1 (cons from path))
+            ]
+            (doseq [[from-city to-city] edges]
+              (alter (:tickets (get-in graph [from-city to-city])) dec)
+            )
+            {:path path, :price (get distances to)}
+          )
+        )
+      )
+    )
+  )
+)
 
 ;;;cities
 (def spec1 (-> empty-map
@@ -133,4 +161,6 @@
     (println "Total (re-)starts:" @transact-cnt)))
 
 (defn -main [& _]
-  (run))
+  (run)
+  (shutdown-agents)
+)
