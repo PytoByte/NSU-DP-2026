@@ -7,8 +7,7 @@
 )
 
 (defn acquire-forks! [left right]
-  (loop []
-    (let [res (dosync
+  (let [res (dosync
       (swap! restarts inc)
       (if (or (:busy @left) (:busy @right))
         :busy
@@ -19,11 +18,10 @@
         )
       )
     )]
-      (swap! restarts dec)
-      (if (= res :ok)
-        nil
-        (recur)
-      )
+    (swap! restarts dec)
+    (if (= res :ok)
+      nil
+      (recur left right)
     )
   )
 )
@@ -76,23 +74,16 @@
 
 (defn print-result [label result]
   (println label)
-  (println "  philosophers:" (:philosophers result))
+  (println "  philosophers count:" (:philosophers result))
   (println "  think-ms:" (:think-ms result) "eat-ms:" (:eat-ms result) "meals:" (:meals result))
   (println "  time-ms:" (:time-ms result))
-  (println "  tx-restarts:" (:restarts result))
+  (println "  restarts:" (:restarts result))
   (println "  fork-counts:" (:fork-counts result))
   (println))
 
-(defn -main [& args]
-  (let [
-    n1 (if (>= (count args) 1) (Integer/parseInt (nth args 0)) 5),
-    think (if (>= (count args) 2) (Long/parseLong (nth args 1)) 10),
-    eat (if (>= (count args) 3) (Long/parseLong (nth args 2)) 10),
-    meals (if (>= (count args) 4) (Integer/parseInt (nth args 3)) 20)
-  ]
-    (print-result "Run" (run-sim n1 think eat meals))
-    (print-result "Even" (run-sim 4 10 10 20))
-    (print-result "Odd" (run-sim 5 10 10 20))
-    (print-result "Try livelock" (run-sim 4 0 0 20))
-  )
+(defn -main []
+  (print-result "Even" (run-sim 4 10 10 20))
+  (print-result "Odd" (run-sim 5 10 10 20))
+  (print-result "Try livelock" (run-sim 4 0 0 20))
 )
+
