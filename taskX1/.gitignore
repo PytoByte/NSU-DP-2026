@@ -1,0 +1,30 @@
+# Gradle and Java
+/.gradle/
+/build/
+/out/
+/bin/
+*.class
+*.log
+hs_err_pid*
+*.hprof
+
+# Local IDE settings
+/.idea/
+/.vscode/
+/.settings/
+/.classpath
+/.project
+*.iml
+*.ipr
+*.iws
+
+# Local dataset and generated output
+/people.xml
+/people_merged.xml
+/output.xml
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+*~
+*.swp

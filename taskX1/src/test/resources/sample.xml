@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<people count="3">
+  <person id="P1" name="Ann Smith">
+    <gender value="F"/>
+    <children-number value="1"/>
+    <children><son id="P3"/></children>
+  </person>
+  <person id="P1">
+    <firstname>Ann</firstname>
+    <surname value="Smith"/>
+    <siblings val="P2"/>
+    <siblings-number value="1"/>
+  </person>
+  <person>
+    <fullname><first>Bob</first><family>Smith</family></fullname>
+    <id value="P2"/>
+    <gender>M</gender>
+    <spouce value="Ann Smith"/>
+    <parent value="UNKNOWN"/>
+  </person>
+  <person id="P3" name="Cara Smith">
+    <mother>Ann Smith</mother>
+    <father name="Unknown Dad"/>
+  </person>
+</people>
