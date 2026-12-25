@@ -2,11 +2,13 @@ package org.example.app;
 
 import org.example.app.output.PeopleXmlWriter;
 import org.example.app.parse.PeopleParser;
+import org.example.app.parse.PeopleResolver;
 import org.junit.jupiter.api.Test;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -18,7 +20,13 @@ class PeopleXmlWriterTest {
         parser.parse();
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        new PeopleXmlWriter(parser.getPeopleById()).write(out);
+        PeopleResolver resolver = new PeopleResolver(parser.getPeopleById(), parser.getPending());
+        resolver.resolve();
+        new PeopleXmlWriter(resolver.createPeople()).write(out);
+
+        String xml = out.toString(StandardCharsets.UTF_8);
+        assertTrue(xml.contains("\n  <person id=\"P1\">\n    <name>\n      <first>Ann</first>"));
+        assertTrue(xml.contains("\n    <children>\n      <son ref=\"P3\"/>\n    </children>"));
 
         var doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
                 .parse(new ByteArrayInputStream(out.toByteArray()));
@@ -32,7 +40,9 @@ class PeopleXmlWriterTest {
         var mother = doc.getElementsByTagName("mother").item(0);
         assertEquals("P1", mother.getAttributes().getNamedItem("ref").getNodeValue());
         assertEquals("female", doc.getElementsByTagName("gender").item(0).getTextContent());
-        assertEquals("P1", doc.getElementsByTagName("spouse").item(0)
+        assertEquals("P2", doc.getElementsByTagName("spouse").item(0)
+                .getAttributes().getNamedItem("ref").getNodeValue());
+        assertEquals("P1", doc.getElementsByTagName("spouse").item(1)
                 .getAttributes().getNamedItem("ref").getNodeValue());
     }
 }

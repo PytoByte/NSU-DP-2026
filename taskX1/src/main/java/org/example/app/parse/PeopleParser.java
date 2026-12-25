@@ -1,8 +1,7 @@
 package org.example.app.parse;
 
 import org.example.app.model.Gender;
-import org.example.app.model.Person;
-import org.example.app.model.PersonRef;
+import org.example.app.model.RawPerson;
 
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamException;
@@ -16,24 +15,18 @@ import static javax.xml.stream.XMLStreamConstants.*;
 
 public final class PeopleParser {
     private final Path input;
-    private final Map<String, Person> people = new LinkedHashMap<>();
-    private final List<String> warnings = new ArrayList<>();
+    private final Map<String, RawPerson> peopleById = new LinkedHashMap<>();
+    private final List<RawPerson> pending = new ArrayList<>();
+    private final List<String> messages = new ArrayList<>();
     private int declaredCount = -1;
-    private int fragmentCount;
+    private int fragmentCount = 0;
 
     public PeopleParser(Path input) {
         this.input = input;
     }
 
     public void parse() throws IOException, XMLStreamException {
-        people.clear();
-        warnings.clear();
-        fragmentCount = 0;
-        declaredCount = -1;
-        List<Person> pending = new ArrayList<>();
         XMLInputFactory factory = XMLInputFactory.newFactory();
-        factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
-        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
         try (var in = Files.newInputStream(input)) {
             var r = factory.createXMLStreamReader(in);
             try {
@@ -48,11 +41,15 @@ public final class PeopleParser {
                         }
                     } else if ("person".equals(r.getLocalName())) {
                         fragmentCount++;
-                        Person p = readPerson(r);
-                        if (p.getId() == null) {
-                            pending.add(p);
+                        RawPerson fragment = readPerson(r);
+                        String id = fragment.getId();
+                        if (id == null) {
+                            pending.add(fragment);
                         } else {
-                            people.computeIfAbsent(p.getId(), Person::new).merge(p);
+                            RawPerson existing = peopleById.putIfAbsent(id, fragment);
+                            if (existing != null) {
+                                existing.merge(fragment);
+                            }
                         }
                     }
                 }
@@ -60,11 +57,11 @@ public final class PeopleParser {
                 r.close();
             }
         }
-        new PeopleResolver(people, warnings).resolve(pending);
     }
 
-    private Person readPerson(XMLStreamReader r) throws XMLStreamException {
-        Person p = new Person(attr(r, "id"));
+    private RawPerson readPerson(XMLStreamReader r) throws XMLStreamException {
+        RawPerson p = new RawPerson();
+        p.setId(attr(r, "id"));
         String name = attr(r, "name");
         while (r.hasNext()) {
             int event = r.next();
@@ -81,74 +78,113 @@ public final class PeopleParser {
                     String ids = attr(r, "val");
                     if (ids != null) {
                         for (String id : ids.split(" ")) {
-                            add(p.getSiblings(), PersonRef.of(Person.normalize(id), null));
+                            p.addSiblingId(normalize(id), null);
                         }
                     }
                 }
-                case "id" -> p.mergeId(value(r));
-                case "first", "firstname" -> p.mergeFirstName(value(r));
-                case "surname", "family", "family-name" -> p.mergeFamilyName(value(r));
-                case "gender" -> p.mergeGender(Gender.parse(value(r)));
-                case "spouce", "spouse", "wife", "husband" -> p.mergeSpouse(reference(r, tag));
-                case "father", "mother", "parent" -> add(p.getParents(), reference(r, tag));
-                case "son", "daughter", "child" -> add(p.getChildren(), reference(r, tag));
-                case "brother", "sister", "sibling" -> add(p.getSiblings(), reference(r, tag));
-                case "children-number" -> readCount(r, p.getChildrenNumbers());
-                case "siblings-number" -> readCount(r, p.getSiblingsNumbers());
+                case "id" -> p.setId(value(r));
+                case "first", "firstname" -> p.setFirstName(value(r));
+                case "surname", "family", "family-name" -> p.setFamilyName(value(r));
+                case "gender" -> p.setGender(Gender.parse(value(r)));
+                case "spouce", "spouse", "wife", "husband", "father", "mother", "parent",
+                     "son", "daughter", "child", "brother", "sister", "sibling" ->
+                        readRelative(p, tag, value(r));
+                case "children-number", "siblings-number" -> readCount(r, p, tag);
                 default -> skip(r);
             }
         }
         if (name != null) {
             int split = name.lastIndexOf(' ');
             if (p.getFirstName() == null) {
-                p.mergeFirstName(split < 0 ? name : name.substring(0, split));
+                p.setFirstName(split < 0 ? name : name.substring(0, split));
             }
             if (p.getFamilyName() == null && split >= 0) {
-                p.mergeFamilyName(name.substring(split + 1));
+                p.setFamilyName(name.substring(split + 1));
             }
         }
         return p;
     }
 
-    private static void add(Set<PersonRef> refs, PersonRef ref) {
-        if (ref != null) {
-            refs.add(ref);
+    private static void readRelative(RawPerson person, String tag, String text) {
+        if (text == null) {
+            return;
         }
-    }
-
-    private static PersonRef reference(XMLStreamReader r, String tag) throws XMLStreamException {
         Gender gender = switch (tag) {
             case "father", "son", "brother", "husband" -> Gender.MALE;
             case "mother", "daughter", "sister", "wife" -> Gender.FEMALE;
             default -> null;
         };
-        return PersonRef.of(value(r), gender);
+        boolean isId = text.matches("P[0-9]+");
+        switch (tag) {
+            case "father", "mother", "parent" -> {
+                if (isId) {
+                    person.addParentId(text, gender);
+                } else {
+                    person.addParentName(text, gender);
+                }
+            }
+            case "son", "daughter", "child" -> {
+                if (isId) {
+                    person.addChildId(text, gender);
+                } else {
+                    person.addChildName(text, gender);
+                }
+            }
+            case "brother", "sister", "sibling" -> {
+                if (isId) {
+                    person.addSiblingId(text, gender);
+                } else {
+                    person.addSiblingName(text, gender);
+                }
+            }
+            default -> {
+                if (isId) {
+                    person.setSpouseId(text);
+                } else {
+                    person.setSpouseName(text);
+                }
+                person.setSpouseGender(gender);
+            }
+        }
     }
 
-    private void readCount(XMLStreamReader r, Set<Integer> counts) throws XMLStreamException {
-        String tag = r.getLocalName();
+    private void readCount(XMLStreamReader r, RawPerson person, String tag) throws XMLStreamException {
         String text = value(r);
         try {
-            counts.add(Integer.parseInt(text));
+            int number = Integer.parseInt(text);
+            if ("children-number".equals(tag)) {
+                person.addChildrenNumber(number);
+            } else {
+                person.addSiblingsNumber(number);
+            }
         } catch (NumberFormatException e) {
-            warnings.add("WARN INVALID_COUNT tag=" + tag + " fragment=" + fragmentCount);
+            messages.add("Некорректный счётчик " + tag + " во фрагменте " + fragmentCount);
         }
+    }
+
+    private static String normalize(String text) {
+        if (text == null) {
+            return null;
+        }
+        String result = text.trim().replaceAll("\\s+", " ");
+        if (result.isEmpty() || result.equalsIgnoreCase("NONE") || result.equalsIgnoreCase("UNKNOWN")) {
+            return null;
+        }
+        return result;
     }
 
     private static String value(XMLStreamReader r) throws XMLStreamException {
-        String v = attr(r, "id");
-        if (v == null) {
-            v = attr(r, "value");
+        for (String attribute : List.of("id", "value", "name")) {
+            String value = attr(r, attribute);
+            if (value != null) {
+                return value;
+            }
         }
-        if (v == null) {
-            v = attr(r, "name");
-        }
-        String text = r.getElementText();
-        return v == null ? Person.normalize(text) : v;
+        return normalize(r.getElementText());
     }
 
     private static String attr(XMLStreamReader r, String name) {
-        return Person.normalize(r.getAttributeValue(null, name));
+        return normalize(r.getAttributeValue(null, name));
     }
 
     private static void skip(XMLStreamReader r) throws XMLStreamException {
@@ -164,15 +200,22 @@ public final class PeopleParser {
         }
     }
 
-    public Map<String, Person> getPeopleById() {
-        return people;
+    public Map<String, RawPerson> getPeopleById() {
+        return peopleById;
     }
-    public List<String> getWarnings() {
-        return warnings;
+
+    public List<RawPerson> getPending() {
+        return pending;
     }
+
+    public List<String> getMessages() {
+        return messages;
+    }
+
     public int getDeclaredCount() {
         return declaredCount;
     }
+
     public int getFragmentCount() {
         return fragmentCount;
     }

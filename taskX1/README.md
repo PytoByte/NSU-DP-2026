@@ -14,7 +14,8 @@ The first argument is the input file. The optional second argument defaults to `
 
 ## Resolution and validation
 
-- Collect ID records before resolving fragments with only a full name. For namesakes, compare gender, declared counts, family links and shared children.
-- Report unresolved fragments instead of assigning them arbitrarily. Ignore name-only duplicates with no new facts. Check ambiguous counters against all matching people.
-- Resolve relative names to IDs and deduplicate links before validating root, children and sibling counts. Warnings appear on stdout.
-- Write one person per ID. Use gender-specific relationship tags when possible. Keep unresolved names as text and unknown-gender relationships as parent, child or sibling.
+- PeopleParser merges fragments by ID into RawPerson objects and keeps records without an ID in pending. Names and IDs use separate maps with gender hints from XML tags.
+- PeopleResolver restores reverse links, matches fragments by relative IDs before full names, resolves named relatives and fills missing genders. It repeats these steps until no more changes occur.
+- After matching ends, print only the most complete pending fragments for each full name. Keep distinct or conflicting details separate. Unresolved names are reported and omitted from the final XML. Explicit IDs are retained even if the corresponding person is missing.
+- Validator checks the root count and declared numbers of children and siblings against resolved IDs. It returns messages without printing them.
+- PeopleXmlWriter uses a map of immutable Person records indexed by ID to choose gender-specific relationship tags.

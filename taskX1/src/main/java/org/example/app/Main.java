@@ -2,6 +2,7 @@ package org.example.app;
 
 import org.example.app.output.PeopleXmlWriter;
 import org.example.app.parse.PeopleParser;
+import org.example.app.parse.PeopleResolver;
 import org.example.app.validate.Validator;
 
 import java.io.BufferedOutputStream;
@@ -22,15 +23,16 @@ public final class Main {
         PeopleParser parser = new PeopleParser(input);
         parser.parse();
 
-        new Validator(
-                parser.getPeopleById(),
-                parser.getWarnings(),
-                parser.getDeclaredCount(),
-                parser.getFragmentCount()
-        ).printWarnings();
+        PeopleResolver resolver = new PeopleResolver(parser.getPeopleById(), parser.getPending());
+        resolver.resolve();
+        parser.getMessages().forEach(System.out::println);
+        resolver.getMessages().forEach(System.out::println);
+        Validator.validate(parser.getPeopleById().values(), parser.getDeclaredCount()).forEach(System.out::println);
+        System.out.printf("Фрагментов %d, людей %d, без ID осталось %d%n",
+                parser.getFragmentCount(), parser.getPeopleById().size(), parser.getPending().size());
 
         try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(output))) {
-            new PeopleXmlWriter(parser.getPeopleById()).write(out);
+            new PeopleXmlWriter(resolver.createPeople()).write(out);
         }
         System.out.println("Saved at " + output.toAbsolutePath());
     }

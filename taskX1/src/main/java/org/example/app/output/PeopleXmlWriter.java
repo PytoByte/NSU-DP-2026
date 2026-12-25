@@ -2,7 +2,6 @@ package org.example.app.output;
 
 import org.example.app.model.Gender;
 import org.example.app.model.Person;
-import org.example.app.model.PersonRef;
 
 import javax.xml.stream.XMLOutputFactory;
 import javax.xml.stream.XMLStreamException;
@@ -20,66 +19,79 @@ public final class PeopleXmlWriter {
     public void write(OutputStream out) throws XMLStreamException {
         XMLStreamWriter w = XMLOutputFactory.newFactory().createXMLStreamWriter(out, "UTF-8");
         w.writeStartDocument("UTF-8", "1.0");
+        indent(w, 0);
         w.writeStartElement("people");
         w.writeAttribute("count", Integer.toString(people.size()));
 
         for (Person person : people.values()) {
-            w.writeStartElement("person");
-            w.writeAttribute("id", person.getId());
-
-            if (person.getFirstName() != null || person.getFamilyName() != null) {
-                w.writeStartElement("name");
-                writeText(w, "first", person.getFirstName());
-                writeText(w, "family", person.getFamilyName());
-                w.writeEndElement();
-            }
-            if (person.getGender() != null) {
-                writeText(w, "gender", person.getGender().xmlValue());
-            }
-            writeRef(w, "spouse", person.getSpouse());
-
-            writeGroup(w, "parents", person.getParents(), "parent", "father", "mother");
-            writeGroup(w, "children", person.getChildren(), "child", "son", "daughter");
-            writeGroup(w, "siblings", person.getSiblings(), "sibling", "brother", "sister");
-            w.writeEndElement();
+            writePerson(w, person);
         }
 
+        indent(w, 0);
         w.writeEndElement();
+        w.writeCharacters("\n");
         w.writeEndDocument();
         w.flush();
         w.close();
     }
 
-    private void writeRef(XMLStreamWriter w, String tag, PersonRef ref) throws XMLStreamException {
-        if (ref == null) {
-            return;
+    private void writePerson(XMLStreamWriter w, Person person) throws XMLStreamException {
+        indent(w, 1);
+        w.writeStartElement("person");
+        w.writeAttribute("id", person.id());
+
+        if (person.firstName() != null || person.familyName() != null) {
+            indent(w, 2);
+            w.writeStartElement("name");
+            writeText(w, 3, "first", person.firstName());
+            writeText(w, 3, "family", person.familyName());
+            indent(w, 2);
+            w.writeEndElement();
         }
-        String id = ref.id();
-        w.writeStartElement(tag);
-        if (id != null) {
-            w.writeAttribute("ref", id);
-        } else {
-            w.writeCharacters(ref.name());
+        if (person.gender() != null) {
+            writeText(w, 2, "gender", person.gender().xmlValue());
         }
+        writeRef(w, 2, "spouse", person.spouseId());
+
+        writeGroup(w, "parents", person.parentIds(), "parent", "father", "mother");
+        writeGroup(w, "children", person.childIds(), "child", "son", "daughter");
+        writeGroup(w, "siblings", person.siblingIds(), "sibling", "brother", "sister");
+        indent(w, 1);
         w.writeEndElement();
     }
 
-    private void writeGroup(XMLStreamWriter w, String group, java.util.Set<PersonRef> refs,
+    private void writeRef(XMLStreamWriter w, int depth, String tag, String id) throws XMLStreamException {
+        if (id == null) {
+            return;
+        }
+        indent(w, depth);
+        w.writeEmptyElement(tag);
+        w.writeAttribute("ref", id);
+    }
+
+    private void writeGroup(XMLStreamWriter w, String group, java.util.Set<String> ids,
                             String generic, String male, String female) throws XMLStreamException {
-        if (refs.isEmpty()) {
+        if (ids.isEmpty()) {
             return;
         }
+        indent(w, 2);
         w.writeStartElement(group);
-        for (PersonRef ref : refs) {
-            Person relative = ref.id() == null ? null : people.get(ref.id());
-            Gender gender = relative == null ? ref.gender() : relative.getGender();
-            writeRef(w, gender == null ? generic : gender == Gender.MALE ? male : female, ref);
+        for (String id : ids) {
+            Person relative = people.get(id);
+            Gender gender = relative == null ? null : relative.gender();
+            writeRef(w, 3, gender == null ? generic : gender == Gender.MALE ? male : female, id);
         }
+        indent(w, 2);
         w.writeEndElement();
     }
 
-    private void writeText(XMLStreamWriter w, String tag, String value) throws XMLStreamException {
+    private static void indent(XMLStreamWriter w, int depth) throws XMLStreamException {
+        w.writeCharacters("\n" + "  ".repeat(depth));
+    }
+
+    private void writeText(XMLStreamWriter w, int depth, String tag, String value) throws XMLStreamException {
         if (value != null) {
+            indent(w, depth);
             w.writeStartElement(tag);
             w.writeCharacters(value);
             w.writeEndElement();
