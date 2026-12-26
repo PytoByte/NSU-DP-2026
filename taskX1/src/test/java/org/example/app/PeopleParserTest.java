@@ -96,6 +96,35 @@ class PeopleParserTest {
     }
 
     @Test
+    void reportsConflictingCountsAndKeepsFirstValue() throws Exception {
+        resolve("""
+                <person id="P1"><children-number value="0"/><children-number value="1"/></person>
+                <person id="P1"><siblings-number value="2"/></person>
+                <person id="P1"><siblings-number value="3"/><children-number value="0"/></person>
+                """);
+        var person = parser.getPeopleById().get("P1");
+        assertEquals(0, person.getChildrenNumber());
+        assertEquals(2, person.getSiblingsNumber());
+        assertEquals(List.of("У P1 разные значения children-number: 0 и 1",
+                "У P1 разные значения siblings-number: 2 и 3"), parser.getMessages());
+    }
+
+    @Test
+    void distinguishesUnknownCountFromZero() throws Exception {
+        resolve("""
+                <person id="P1" name="Ann Lee"/>
+                <person name="Ann Lee"><siblings-number value="0"/></person>
+                <person id="P2" name="Bob Lee"><siblings-number value="0"/></person>
+                <person name="Bob Lee"><siblings-number value="1"/></person>
+                """);
+        var ann = parser.getPeopleById().get("P1");
+        assertNull(ann.getChildrenNumber());
+        assertEquals(0, ann.getSiblingsNumber());
+        assertEquals(1, parser.getPending().size());
+        assertEquals("Bob", parser.getPending().get(0).getFirstName());
+    }
+
+    @Test
     void disambiguatesByDeclaredCounts() throws Exception {
         var people = resolve("""
                 <person id="P1" name="Ann Lee"><children-number value="0"/></person>
@@ -166,7 +195,7 @@ class PeopleParserTest {
         assertEquals(2, people.size());
         assertEquals(1, parser.getPending().size());
         assertEquals(1, resolver.getMessages().size());
-        assertTrue(resolver.getMessages().get(0).contains("childrenNumbers=[0]"));
+        assertTrue(resolver.getMessages().get(0).contains("childrenNumber=0"));
     }
 
     @Test
@@ -204,5 +233,16 @@ class PeopleParserTest {
                 <person><firstname>Ann</firstname></person>
                 """);
         assertEquals(4, parser.getPending().size());
+    }
+
+    @Test
+    void keepsConflictingMatchesPendingInEitherOrder() throws Exception {
+        String first = "<person name='Ann Lee'><gender>F</gender></person>";
+        String second = "<person name='Ann Lee'><gender>M</gender></person>";
+        for (String fragments : List.of(first + second, second + first)) {
+            var people = resolve("<person id='P1' name='Ann Lee'/>" + fragments);
+            assertNull(people.get("P1").gender());
+            assertEquals(2, parser.getPending().size());
+        }
     }
 }

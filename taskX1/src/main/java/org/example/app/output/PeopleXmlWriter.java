@@ -18,21 +18,24 @@ public final class PeopleXmlWriter {
 
     public void write(OutputStream out) throws XMLStreamException {
         XMLStreamWriter w = XMLOutputFactory.newFactory().createXMLStreamWriter(out, "UTF-8");
-        w.writeStartDocument("UTF-8", "1.0");
-        indent(w, 0);
-        w.writeStartElement("people");
-        w.writeAttribute("count", Integer.toString(people.size()));
+        try {
+            w.writeStartDocument("UTF-8", "1.0");
+            indent(w, 0);
+            w.writeStartElement("people");
+            w.writeAttribute("count", Integer.toString(people.size()));
 
-        for (Person person : people.values()) {
-            writePerson(w, person);
+            for (Person person : people.values()) {
+                writePerson(w, person);
+            }
+
+            indent(w, 0);
+            w.writeEndElement();
+            w.writeCharacters("\n");
+            w.writeEndDocument();
+            w.flush();
+        } finally {
+            w.close();
         }
-
-        indent(w, 0);
-        w.writeEndElement();
-        w.writeCharacters("\n");
-        w.writeEndDocument();
-        w.flush();
-        w.close();
     }
 
     private void writePerson(XMLStreamWriter w, Person person) throws XMLStreamException {

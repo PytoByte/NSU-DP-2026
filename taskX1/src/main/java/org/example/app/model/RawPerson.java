@@ -16,8 +16,8 @@ public final class RawPerson {
     private final Map<String, Gender> childrenByName = new LinkedHashMap<>();
     private final Map<String, Gender> siblingsById = new LinkedHashMap<>();
     private final Map<String, Gender> siblingsByName = new LinkedHashMap<>();
-    private final Set<Integer> childrenNumbers = new LinkedHashSet<>();
-    private final Set<Integer> siblingsNumbers = new LinkedHashSet<>();
+    private Integer childrenNumber;
+    private Integer siblingsNumber;
 
     public String fullName() {
         if (firstName == null || familyName == null) {
@@ -54,8 +54,12 @@ public final class RawPerson {
         other.childrenByName.forEach(childrenByName::putIfAbsent);
         other.siblingsById.forEach(siblingsById::putIfAbsent);
         other.siblingsByName.forEach(siblingsByName::putIfAbsent);
-        childrenNumbers.addAll(other.childrenNumbers);
-        siblingsNumbers.addAll(other.siblingsNumbers);
+        if (childrenNumber == null) {
+            childrenNumber = other.childrenNumber;
+        }
+        if (siblingsNumber == null) {
+            siblingsNumber = other.siblingsNumber;
+        }
     }
 
     public String getId() {
@@ -174,20 +178,20 @@ public final class RawPerson {
         }
     }
 
-    public Set<Integer> getChildrenNumbers() {
-        return childrenNumbers;
+    public Integer getChildrenNumber() {
+        return childrenNumber;
     }
 
-    public void addChildrenNumber(int number) {
-        childrenNumbers.add(number);
+    public void setChildrenNumber(int number) {
+        childrenNumber = number;
     }
 
-    public Set<Integer> getSiblingsNumbers() {
-        return siblingsNumbers;
+    public Integer getSiblingsNumber() {
+        return siblingsNumber;
     }
 
-    public void addSiblingsNumber(int number) {
-        siblingsNumbers.add(number);
+    public void setSiblingsNumber(int number) {
+        siblingsNumber = number;
     }
 
     public boolean containsAllDetailsOf(RawPerson other) {
@@ -199,8 +203,8 @@ public final class RawPerson {
                 && containsValue(spouseId, other.spouseId)
                 && containsValue(spouseName, other.spouseName)
                 && containsValue(spouseGender, other.spouseGender)
-                && childrenNumbers.containsAll(other.childrenNumbers)
-                && siblingsNumbers.containsAll(other.siblingsNumbers)
+                && containsValue(childrenNumber, other.childrenNumber)
+                && containsValue(siblingsNumber, other.siblingsNumber)
                 && containsMap(parentsById, other.parentsById)
                 && containsMap(parentsByName, other.parentsByName)
                 && containsMap(childrenById, other.childrenById)
@@ -233,14 +237,13 @@ public final class RawPerson {
         append(result, "childrenByName", childrenByName);
         append(result, "siblingsById", siblingsById);
         append(result, "siblingsByName", siblingsByName);
-        append(result, "childrenNumbers", childrenNumbers);
-        append(result, "siblingsNumbers", siblingsNumbers);
+        append(result, "childrenNumber", childrenNumber);
+        append(result, "siblingsNumber", siblingsNumber);
         return result.toString();
     }
 
     private static void append(StringJoiner result, String field, Object value) {
-        if (value == null || value instanceof Map<?, ?> map && map.isEmpty()
-                || value instanceof Set<?> set && set.isEmpty()) {
+        if (value == null || value instanceof Map<?, ?> map && map.isEmpty()) {
             return;
         }
         result.add(field + "=" + value);

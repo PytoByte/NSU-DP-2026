@@ -48,6 +48,8 @@ public final class PeopleParser {
                         } else {
                             RawPerson existing = peopleById.putIfAbsent(id, fragment);
                             if (existing != null) {
+                                checkCount(existing, "children-number", existing.getChildrenNumber(), fragment.getChildrenNumber());
+                                checkCount(existing, "siblings-number", existing.getSiblingsNumber(), fragment.getSiblingsNumber());
                                 existing.merge(fragment);
                             }
                         }
@@ -148,14 +150,26 @@ public final class PeopleParser {
         }
     }
 
+    // При противоречии сохраняем первое указанное значение.
+    private void checkCount(RawPerson person, String tag, Integer known, Integer incoming) {
+        if (known != null && incoming != null && !known.equals(incoming)) {
+            String owner = person.getId() == null ? "фрагмента " + fragmentCount : person.getId();
+            messages.add("У " + owner + " разные значения " + tag + ": " + known + " и " + incoming);
+        }
+    }
+
     private void readCount(XMLStreamReader r, RawPerson person, String tag) throws XMLStreamException {
         String text = value(r);
         try {
             int number = Integer.parseInt(text);
-            if ("children-number".equals(tag)) {
-                person.addChildrenNumber(number);
+            boolean children = "children-number".equals(tag);
+            Integer known = children ? person.getChildrenNumber() : person.getSiblingsNumber();
+            if (known != null) {
+                checkCount(person, tag, known, number);
+            } else if (children) {
+                person.setChildrenNumber(number);
             } else {
-                person.addSiblingsNumber(number);
+                person.setSiblingsNumber(number);
             }
         } catch (NumberFormatException e) {
             messages.add("Некорректный счётчик " + tag + " во фрагменте " + fragmentCount);

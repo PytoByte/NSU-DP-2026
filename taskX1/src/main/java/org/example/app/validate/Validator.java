@@ -16,17 +16,15 @@ public final class Validator {
             messages.add("Число людей по XML - " + declaredCount + ", найдено - " + people.size());
         }
         for (RawPerson person : people) {
-            check(messages, person.getId(), "детей", person.getChildrenNumbers(), person.getChildrenById().size());
-            check(messages, person.getId(), "братьев и сестёр", person.getSiblingsNumbers(), person.getSiblingsById().size());
+            check(messages, person.getId(), "детей", person.getChildrenNumber(), person.getChildrenById().size());
+            check(messages, person.getId(), "братьев и сестёр", person.getSiblingsNumber(), person.getSiblingsById().size());
         }
         return messages;
     }
 
-    private static void check(List<String> messages, String id, String group, Collection<Integer> counts, int actual) {
-        for (int expected : counts) {
-            if (expected != actual) {
-                messages.add("У " + id + " число " + group + " по XML - " + expected + ", найдено - " + actual);
-            }
+    private static void check(List<String> messages, String id, String group, Integer expected, int actual) {
+        if (expected != null && expected != actual) {
+            messages.add("У " + id + " число " + group + " по XML - " + expected + ", найдено - " + actual);
         }
     }
 }

@@ -18,9 +18,12 @@ public final class PeopleResolver {
         this.pending = pending;
     }
 
+    /**
+     * Повторять поиск, пока появляются новые сведения.
+     * Например, после объединения у P1 появился ребёнок P2. На следующем проходе
+     * у P2 появится родитель P1, по которому можно найти ещё один фрагмент.
+     */
     public void resolve() {
-        messages.clear();
-        conflicts.clear();
         buildNameIndex();
         boolean changed;
         do {
@@ -47,7 +50,11 @@ public final class PeopleResolver {
         }
     }
 
-    // Only compact the final report. Never infer new facts about namesakes.
+    /**
+     * Сократить только итоговый отчёт. Если один фрагмент с тем же полным именем
+     * уже содержит все сведения другого, оставить более полный.
+     * Разные сведения о возможных тёзках не объединять.
+     */
     private void mergePendingDuplicates() {
         List<RawPerson> unique = new ArrayList<>();
         for (RawPerson person : pending) {
@@ -72,6 +79,7 @@ public final class PeopleResolver {
             messages.add("Не удалось сопоставить человека: " + fragment);
         }
     }
+
     /**
      * Построить мапу fullname -> [id1, id2...]
      */
@@ -125,11 +133,10 @@ public final class PeopleResolver {
     }
 
     /**
-     * Мердж RawPerson имеющего id с pending, с поиском по родственникам родственника
-     * pending relatives ids -> parents reverse relatives ids -> RawPersons with ids
-     * Если много совпадений = скип
-     * Смерджить pending & RawPerson with id
-     * e.t.c.
+     * Собрать возможные ID по обратным связям всех известных родственников.
+     * Например, если во фрагменте указан родитель P1, проверить детей P1.
+     * Для супруга проверить также вторых родителей его детей.
+     * Объединить фрагмент, только если подходит ровно один кандидат.
      */
     private boolean mergeByRelativeIds() {
         Map<RawPerson, RawPerson> matches = new LinkedHashMap<>();
@@ -180,8 +187,8 @@ public final class PeopleResolver {
     }
 
     /**
-     * Найти единственное совладение по имени из pending и peopleByName и смерджить
-     * Если много совпадений = скип
+     * Для оставшихся фрагментов найти кандидатов по полному имени.
+     * Если подходят несколько тёзок, оставить фрагмент в pending до следующего прохода.
      */
     private boolean mergeByName() {
         Map<RawPerson, RawPerson> matches = new LinkedHashMap<>();
@@ -194,8 +201,27 @@ public final class PeopleResolver {
         return applyMatches(matches);
     }
 
-    // Decide the entire batch before merging, so earlier fragments cannot bias later matches.
+    /**
+     * Проверить все фрагменты одного кандидата на копии до изменения оригинала.
+     * Если они противоречат друг другу, оставить всю группу в pending, чтобы
+     * результат не зависел от порядка записей. После объединения обновить индекс имён.
+     */
     private boolean applyMatches(Map<RawPerson, RawPerson> matches) {
+        Map<RawPerson, RawPerson> combined = new HashMap<>();
+        Set<RawPerson> ambiguous = new HashSet<>();
+        matches.forEach((fragment, candidate) -> {
+            RawPerson draft = combined.computeIfAbsent(candidate, person -> {
+                RawPerson copy = new RawPerson();
+                copy.merge(person);
+                return copy;
+            });
+            if (compatible(draft, fragment)) {
+                draft.merge(fragment);
+            } else {
+                ambiguous.add(candidate);
+            }
+        });
+        matches.values().removeAll(ambiguous);
         if (matches.isEmpty()) {
             return false;
         }
@@ -221,37 +247,39 @@ public final class PeopleResolver {
         return match;
     }
 
+    /**
+     * Проверить совпадение известных полей и счётчиков. Пропущенное поле можно дополнить.
+     * Исключить кандидата, если во фрагменте он сам указан как родственник.
+     */
     private boolean compatible(RawPerson candidate, RawPerson fragment) {
         String id = candidate.getId();
         return agrees(candidate.getFirstName(), fragment.getFirstName())
                 && agrees(candidate.getFamilyName(), fragment.getFamilyName())
                 && agrees(candidate.getGender(), fragment.getGender())
                 && agrees(candidate.getSpouseId(), fragment.getSpouseId())
+                && agrees(candidate.getSpouseName(), fragment.getSpouseName())
+                && agrees(candidate.getSpouseGender(), fragment.getSpouseGender())
                 && !id.equals(fragment.getSpouseId())
                 && !fragment.getParentsById().containsKey(id)
                 && !fragment.getChildrenById().containsKey(id)
                 && !fragment.getSiblingsById().containsKey(id)
-                && !conflict(candidate.getChildrenNumbers(), fragment.getChildrenNumbers())
-                && !conflict(candidate.getSiblingsNumbers(), fragment.getSiblingsNumbers());
+                && agrees(candidate.getChildrenNumber(), fragment.getChildrenNumber())
+                && agrees(candidate.getSiblingsNumber(), fragment.getSiblingsNumber());
     }
 
     private static boolean agrees(Object first, Object second) {
         return first == null || second == null || first.equals(second);
     }
 
-    private static boolean conflict(Set<Integer> first, Set<Integer> second) {
-        return !first.isEmpty() && !second.isEmpty() && Collections.disjoint(first, second);
-    }
-
     /**
-     *
+     * Заменить имена родственников на ID в записях с ID и в pending.
+     * Найденный ID позволит искать по обратным связям на следующем проходе.
      */
     private boolean resolveRelativeNames() {
         boolean changed = false;
         for (RawPerson person : peopleById.values()) {
             changed |= resolveRelativeNames(person);
         }
-        // A named relative can supply the ID needed for the next matching round.
         for (RawPerson fragment : pending) {
             changed |= resolveRelativeNames(fragment);
         }
@@ -290,6 +318,10 @@ public final class PeopleResolver {
         return changed;
     }
 
+    /**
+     * Исключить самого человека и проверить пол родственника.
+     * Если осталось несколько тёзок, искать единственного среди уже известных ID этой связи.
+     */
     private String findRelative(RawPerson owner, String name, Gender gender, Set<String> knownIds) {
         List<String> candidates = new ArrayList<>();
         for (RawPerson person : peopleByName.getOrDefault(name.toLowerCase(Locale.ROOT), List.of())) {
@@ -303,6 +335,10 @@ public final class PeopleResolver {
         return candidates.size() == 1 ? candidates.get(0) : null;
     }
 
+    /**
+     * Восстановить пол по роли родственника. Например, если P1 указан как отец,
+     * заполнить мужской пол у P1. При противоречии сохранить исходное значение и сообщить об ошибке.
+     */
     private boolean restoreGenders() {
         boolean changed = false;
         for (RawPerson person : peopleById.values()) {
